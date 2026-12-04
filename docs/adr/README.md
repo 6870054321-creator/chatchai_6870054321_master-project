@@ -13,7 +13,8 @@
 | [ADR-007](ADR-007-ingest-path.md) | วิธีนำข้อมูลลิงก์จากระบบสำหรับสมาชิกเข้าสู่ที่จัดเก็บ | ออกแบบ interface สำหรับ push model เป็นหลัก แต่รองรับ batch import ผ่าน script สำหรับ POC | Accepted |
 | [ADR-008](ADR-008-ingest-access-control.md) | การควบคุมการเข้าถึง Link Ingest API | เลือกทางเลือกที่ 1: Single Bearer token | Accepted |
 | [ADR-009](ADR-009-qualifier-fallback.md) | การย้อนกลับจากระดับตัวขยายกุญแจไปยังระดับ GTIN | เลือกทางเลือกที่ 1: ย้อนกลับทีละระดับจนถึงระดับ GTIN | Accepted |
-| [ADR-010](ADR-010-multiple-candidates.md) | เมื่อการต่อรองเนื้อหายังเหลือลิงก์มากกว่าหนึ่งรายการ | เลือกทางเลือกที่ 1: เลือกหนึ่งรายการและ redirect | Accepted |
+| [ADR-010](ADR-010-multiple-candidates.md) | เมื่อการต่อรองเนื้อหายังเหลือลิงก์มากกว่าหนึ่งรายการ | ปรับ 2026-12-04 เป็นทางเลือกที่ 2: 300 Multiple Choices เมื่อขอ linkType เจาะจง (ลิงก์ปริยายยัง redirect) | Accepted (revised) |
+| [ADR-011](ADR-011-unsupported-key-and-qualifier-syntax.md) | กุญแจหลักที่ไม่รองรับ และไวยากรณ์ค่าตัวขยาย | กุญแจหลักที่ถูกไวยากรณ์แต่ไม่ให้บริการ → 404; ค่าตัวขยายผิดความยาวหรือชุดอักขระ → 400 | Accepted |
 
 เลขหมวดที่อ้างใน ADR ตรวจกับ GS1-Conformant Resolver Standard รุ่น 1.2.1 (ส.ค. 2569) ซึ่งต่างจากรุ่น 1.2.0 ที่โครงร่างอ้าง เฉพาะ errata ใน §2.5.10 และอภิธานศัพท์ เลขหมวดจึงตรงกันทั้งสองรุ่น
 

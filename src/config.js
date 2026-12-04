@@ -12,6 +12,8 @@ export function loadConfig(env = process.env) {
     persist: env.PERSIST === '1',          // write ingested changes back to DATA_FILE
     logRequests: env.LOG_REQUESTS !== '0', // turn off during latency measurement
     // JSON-LD context for linksets (§2.10, RS-48–RS-50); GS1's published file is the recommended one
+    // ?context= values declared in /.well-known/gs1resolver (RS-30)
+    contextValues: (env.CONTEXT_VALUES ?? 'retail').split(',').map((s) => s.trim()).filter(Boolean),
     jsonLdContext: env.JSONLD_CONTEXT ?? 'https://ref.gs1.org/standards/resolver/linkset-context',
   };
 }

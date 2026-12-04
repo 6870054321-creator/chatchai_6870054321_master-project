@@ -85,6 +85,21 @@ call() {
   return 0
 }
 
+# choices ID "คำอธิบาย" ข้อความที่ต้องอยู่ในรายการ [curl args…] — คาด 300 Multiple Choices (ADR-010) แล้วแสดง URL ที่ให้เลือก
+choices() {
+  local id="$1" desc="$2" want="$3"; shift 3
+  local res code body ok=1
+  res=$(curl -s -w $'\n%{http_code}' "$@")
+  code="${res##*$'\n'}"; body="${res%$'\n'*}"
+  [ "$code" = "300" ] || ok=0
+  case "$body" in *"$want"*) ;; *) ok=0 ;; esac
+  echo "  ${BOLD}${id}${NC}  ${DIM}$(describe "$@")${NC}"
+  mark $ok "300 และรายการมี $want"
+  echo "        ${BOLD}${code}${NC} $MARK  $desc"
+  printf '%s' "$body" | grep -o '"href": *"[^"]*"' | sed 's/"href": *"\(.*\)"/        ↳ \1/'
+  return 0
+}
+
 cleanup() {
   if [ "$STARTED" = 1 ] && [ -n "$SERVER_PID" ]; then
     if [ "$KEEP" = 1 ]; then
@@ -133,7 +148,7 @@ else
 fi
 
 # ข้อมูลตัวอย่างต้องเป็นของเดิม (demo.sh รุ่นก่อนเคย PUT ทับ GTIN นี้)
-pip=$(curl -s -o /dev/null -w '%{redirect_url}' -H 'Accept: text/html' "$B/01/$G?linkType=gs1:pip")
+pip=$(curl -s -H 'Accept: text/html' -H 'Accept-Language: th' "$B/01/$G?linkType=gs1:pip&context=retail" -o /dev/null -w '%{redirect_url}'; curl -s -H 'Accept: */*' "$B/01/$G?linkType=gs1:pip")
 case "$pip" in
   *brand.example/th/products*) ;;
   *) echo "${YEL}คำเตือน: ข้อมูลของ GTIN $G ใน server ถูกแก้ไขไปแล้ว ให้ปิดแล้วเปิด server ใหม่ก่อนสาธิต${NC}" ;;
@@ -163,7 +178,7 @@ pause
 title 2 "ที่อยู่เดียว คำตอบหลายแบบ"
 H='Accept: text/html'
 check "T-01" "สแกนโดยไม่ระบุอะไร → ลิงก์ปริยาย (ไทย)" 307 "lang=th" -H "$H" -H 'Accept-Language: th' "$B/01/$G"
-check "T-03" "ขอ linkType=gs1:pip → หน้าแบรนด์" 307 "brand.example" -H "$H" "$B/01/$G?linkType=gs1:pip"
+choices "T-03" "ขอ linkType=gs1:pip → มีหลายหน้าที่แยกไม่ได้ จึงตอบรายการให้เลือก (ADR-010)" "brand.example" -H 'Accept: */*' "$B/01/$G?linkType=gs1:pip"
 check "T-07" "ภาษาอังกฤษ → Location เปลี่ยนตามภาษา" 307 "lang=en" -H "$H" -H 'Accept-Language: en' "$B/01/$G"
 check "T-06" "เครื่องขอ JSON-LD → ข้อมูล DPP สำหรับเครื่อง" 307 ".jsonld" -H 'Accept: application/ld+json' "$B/01/$G"
 check "T-08" "มีตัวขยายกุญแจ /10/LOT01 → ลิงก์ระดับรุ่นการผลิต" 307 "/lot/LOT01" -H "$H" "$B/01/$G/10/LOT01"
@@ -253,7 +268,7 @@ echo
 echo "  ${BOLD}7b  ขอลิงก์ประเภทต่าง ๆ ตามกรณีใช้งาน DPP${NC}"
 check "DPP-03" "linkType=gs1:dpp → DPP JSON-LD สำหรับเครื่อง" 307 "dpp.example/passport" -H 'Accept: application/ld+json' "$B/01/$DPP?linkType=gs1:dpp"
 check "DPP-04" "linkType=gs1:sustainabilityInfo → ข้อมูล Carbon Footprint" 307 "dpp.example/sustainability" -H 'Accept: text/html' -H 'Accept-Language: th' "$B/01/$DPP?linkType=gs1:sustainabilityInfo"
-check "DPP-05" "linkType=gs1:certificationInfo → ใบรับรอง ISO 14001 / มอก." 307 "dpp.example/cert" -H 'Accept: text/html' "$B/01/$DPP?linkType=gs1:certificationInfo"
+choices "DPP-05" "linkType=gs1:certificationInfo → ใบรับรอง ISO 14001 / มอก. ให้เลือก (ADR-010)" "dpp.example/cert" -H 'Accept: */*' "$B/01/$DPP?linkType=gs1:certificationInfo"
 check "DPP-06" "linkType=gs1:traceability → ห่วงโซ่อุปทาน" 307 "dpp.example/trace" -H 'Accept: text/html' -H 'Accept-Language: th' "$B/01/$DPP?linkType=gs1:traceability"
 check "DPP-07" "linkType=gs1:safetyInfo → ข้อมูลความปลอดภัย" 307 "dpp.example/safety" -H 'Accept: text/html' -H 'Accept-Language: th' "$B/01/$DPP?linkType=gs1:safetyInfo"
 echo

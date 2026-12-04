@@ -10,6 +10,9 @@
 //   --concurrency C     requests in flight at once (default 10)
 //   --seed S            seed for sampling identifiers and scenarios (default 1)
 //   --label NAME        name used in the result file
+//   --mix NAME          request mix: "default" (below) or "thesis" (§3.10: default link 55%, typed link 20%,
+//                       linkset 10%, invalid identifier 15%); --invalid P overrides the invalid share (sensitivity runs)
+//   --warmup-seconds S  warm up for S seconds instead of --warmup requests (§3.10 uses 60)
 //   --force             skip the pre-flight check that the target holds this dataset
 //
 // Fairness notes (report them with the numbers):
@@ -19,6 +22,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { collectMeta, probeServerInfo } from './lib/meta.js';
 import { BROWSER_ACCEPT } from './cases.js';
+import { checkDigit } from '../src/pipeline/02_validator.js';
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i > -1 ? args[i + 1] : def; };
@@ -29,24 +33,45 @@ const WARMUP = Number(opt('warmup', 500));
 const C = Number(opt('concurrency', 10));
 const SEED = Number(opt('seed', 1));
 const LABEL = opt('label', 'bench');
+const MIX = opt('mix', 'default');
+const WARMUP_SECONDS = Number(opt('warmup-seconds', 0));
 
 // Request mix: what callers of a product URI typically ask for
-const SCENARIOS = [
+const DEFAULT_MIX = [
   { name: 'default (browser)', weight: 0.6, q: '', headers: { Accept: BROWSER_ACCEPT, 'Accept-Language': 'th' } },
   { name: 'linkType=gs1:pip', weight: 0.15, q: '?linkType=gs1:pip', headers: { Accept: BROWSER_ACCEPT } },
   { name: 'linkset (machine)', weight: 0.15, q: '', headers: { Accept: 'application/linkset+json' } },
   { name: 'Accept-Language: en', weight: 0.1, q: '', headers: { Accept: BROWSER_ACCEPT, 'Accept-Language': 'en' } },
 ];
+// §3.10 request mix of the report; "invalid" requests use a wrong check digit or a GTIN outside the served prefix
+const INVALID = Number(opt('invalid', 0.15));
+const THESIS_MIX = [
+  { name: 'default link', weight: 0.55 * (1 - INVALID) / 0.85, q: '', headers: { Accept: BROWSER_ACCEPT, 'Accept-Language': 'th' } },
+  { name: 'typed link (gs1:pip)', weight: 0.20 * (1 - INVALID) / 0.85, q: '?linkType=gs1:pip', headers: { Accept: BROWSER_ACCEPT, 'Accept-Language': 'th' } },
+  { name: 'linkset', weight: 0.10 * (1 - INVALID) / 0.85, q: '', headers: { Accept: 'application/linkset+json' } },
+  { name: 'invalid identifier', weight: INVALID, q: '', invalid: true, headers: { Accept: BROWSER_ACCEPT, 'Accept-Language': 'th' } },
+];
+const SCENARIOS = MIX === 'thesis' ? THESIS_MIX : DEFAULT_MIX;
+
+// a GTIN-level path that fails validation: wrong check digit (even draws) or outside the 885 prefix (odd draws)
+function invalidPath(key, odd) {
+  const gtin = key.split('/')[1];
+  if (!odd) return `01/${gtin.slice(0, 13)}${(Number(gtin[13]) + 1) % 10}`;
+  const body = `0950${gtin.slice(4, 13)}`;
+  return `01/${body}${checkDigit(body)}`;
+}
 
 let s = SEED >>> 0;
 const rand = () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const pickScenario = () => { let x = rand(); for (const sc of SCENARIOS) { if ((x -= sc.weight) < 0) return sc; } return SCENARIOS[0]; };
 
 const keys = Object.keys(JSON.parse(readFileSync(DATA, 'utf8')));
-const plan = Array.from({ length: WARMUP + N }, () => {
+const makeOne = () => {
   const sc = pickScenario();
-  return { sc, url: `${BASE}/${keys[Math.floor(rand() * keys.length)]}${sc.q}` };
-});
+  const key = keys[Math.floor(rand() * keys.length)];
+  return { sc, url: `${BASE}/${sc.invalid ? invalidPath(key, rand() < 0.5) : key}${sc.q}` };
+};
+const plan = Array.from({ length: WARMUP + N }, makeOne);
 
 async function one(p) {
   const t0 = performance.now();
@@ -96,10 +121,18 @@ if (!args.includes('--force')) {
   }
 }
 
-const meta = collectMeta({ label: LABEL, base: BASE, dataset: DATA, identifiersInDataset: keys.length, requests: N, warmup: WARMUP, concurrency: C, seed: SEED, scenarios: SCENARIOS.map(({ name, weight }) => ({ name, weight })), target: await probeServerInfo(BASE) });
+const meta = collectMeta({ label: LABEL, base: BASE, dataset: DATA, identifiersInDataset: keys.length, requests: N, warmup: WARMUP, concurrency: C, seed: SEED, mix: MIX, scenarios: SCENARIOS.map(({ name, weight }) => ({ name, weight })), target: await probeServerInfo(BASE) });
 
-process.stdout.write(`warm-up ${WARMUP}… `);
-await runAll(plan.slice(0, WARMUP));
+if (WARMUP_SECONDS > 0) {
+  process.stdout.write(`warm-up ${WARMUP_SECONDS}s… `);
+  const until = performance.now() + WARMUP_SECONDS * 1000;
+  const warm = Array.from({ length: 2000 }, makeOne);
+  while (performance.now() < until) await runAll(warm);
+  meta.warmupSeconds = WARMUP_SECONDS;
+} else {
+  process.stdout.write(`warm-up ${WARMUP}… `);
+  await runAll(plan.slice(0, WARMUP));
+}
 process.stdout.write(`measuring ${N} requests (concurrency ${C})… `);
 const t0 = performance.now();
 const samples = await runAll(plan.slice(WARMUP));

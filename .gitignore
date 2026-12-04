@@ -3,3 +3,4 @@ results/
 data/generated/
 *.tmp
 .DS_Store
+tests/official/.cache/

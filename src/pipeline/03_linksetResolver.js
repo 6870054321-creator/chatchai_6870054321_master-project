@@ -48,6 +48,16 @@ const contextMatches = (link, context) => {
   if (!context || link.context === undefined) return true;
   return (Array.isArray(link.context) ? link.context : [link.context]).includes(context);
 };
+const hasContext = (link, context) => link.context !== undefined
+  && (Array.isArray(link.context) ? link.context : [link.context]).includes(context);
+
+// §2.6.3 step 2 (RS-30): with ?context=X, links registered for X win; links with no context remain the fallback
+export function filterByContext(list = [], context) {
+  const usable = list.filter((l) => contextMatches(l, context));
+  if (!context) return usable;
+  const specific = usable.filter((l) => hasContext(l, context));
+  return specific.length ? specific : usable;
+}
 
 // Union of the levels' linksets. The default link (gs1:defaultLink + gs1:defaultLinkMulti) comes from the
 // most specific level that has one, so the result still has exactly one default link (RS-31).
@@ -92,12 +102,12 @@ export function resolve(req, store) {
   // Most specific level that has this link type (ADR-009, updated for §2.5.10)
   for (const { key, record } of found) {
     if (relation === DEFAULT_LINK) {
-      const defaults = (record.links[DEFAULT_LINK] || []).filter((l) => contextMatches(l, req.context));
+      const defaults = filterByContext(record.links[DEFAULT_LINK], req.context);
       if (!defaults.length) continue;
-      const multi = (record.links[DEFAULT_LINK_MULTI] || []).filter((l) => contextMatches(l, req.context));
+      const multi = filterByContext(record.links[DEFAULT_LINK_MULTI], req.context);
       return { ...req, mode: 'link', relation, candidates: defaults, multi, anchorPath, matchedKey: key };
     }
-    const candidates = (record.links[relation] || []).filter((l) => contextMatches(l, req.context));
+    const candidates = filterByContext(record.links[relation], req.context);
     if (candidates.length) return { ...req, mode: 'link', relation, candidates, multi: [], anchorPath, matchedKey: key };
   }
   throw new NotFoundError('Requested link type not available', `No link of type ${req.linkType || 'gs1:defaultLink'} for this identifier`);

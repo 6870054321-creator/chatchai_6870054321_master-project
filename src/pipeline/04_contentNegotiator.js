@@ -6,6 +6,8 @@
 // DPP: one gs1:dpp link type can hold a passport page per language and a JSON-LD passport for machines;
 // this stage decides which one the caller gets.
 
+import { DEFAULT_LINK } from './03_linksetResolver.js';
+
 function parseQList(header) {
   if (!header) return [];
   return header.split(',').map((part) => {
@@ -36,14 +38,15 @@ function langScore(hreflang = [], langs) {
   return 0;
 }
 
-function best(candidates, accepts, langs) {
+function rank(candidates, accepts, langs) {
   const scored = candidates.map((link, i) => { const m = typeMatch(link.type, accepts); return { link, i, t: m.score, exact: m.exact, l: langScore(link.hreflang, langs) }; });
   const acceptable = scored.filter((s) => s.t > 0);
   // Keep candidates whose media type is acceptable; if none, fall back to all (the default link must still work).
   const pool = acceptable.length ? acceptable : scored;
   pool.sort((a, b) => (b.t - a.t) || (b.l - a.l) || (a.i - b.i));
-  return pool[0];
+  return pool;
 }
+const best = (candidates, accepts, langs) => rank(candidates, accepts, langs)[0];
 
 export function negotiate(res) {
   const vary = ['Accept', 'Accept-Language'];
@@ -56,5 +59,13 @@ export function negotiate(res) {
     const m = best(res.multi, accepts, langs);
     if (m.exact || m.l > 0) return { ...res, chosen: m.link, vary };
   }
-  return { ...res, chosen: best(res.candidates, accepts, langs).link, vary };
+  if (res.relation === DEFAULT_LINK) return { ...res, chosen: best(res.candidates, accepts, langs).link, vary };
+
+  // ADR-010 (revised 2026-12-04), §2.6.3 step 7 (RS-43): when the requested link type has several links that
+  // the request cannot tell apart (same media type score and same language score), list them with
+  // 300 Multiple Choices instead of picking one by registration order. The default link is always redirected.
+  const pool = rank(res.candidates, accepts, langs);
+  const ties = pool.filter((s) => s.t === pool[0].t && s.l === pool[0].l);
+  if (ties.length > 1) return { ...res, choices: ties.map((s) => s.link), vary };
+  return { ...res, chosen: pool[0].link, vary };
 }

@@ -130,6 +130,20 @@ bash conformance.sh --target ce --label ce   # Resolver CE
 
 รายละเอียด ค่าที่ตั้งได้ และเกณฑ์ของแต่ละกรณีอยู่ใน [tests/conformance/README.md](tests/conformance/README.md)
 
+## ชุดทดสอบทางการของ GS1 (รันในเครื่อง)
+
+ชุดทดสอบที่ ref.gs1.org/test-suites/resolver/ ต้องการที่อยู่ HTTPS สาธารณะ จึงรันโค้ดของชุดทดสอบเอง
+(github.com/gs1/GS1DL-resolver-testsuite, commit 32597c1) โดยมี tester.php บน PHP, nginx ทำ TLS ด้วยใบรับรองที่สร้างในเครื่อง
+(`resolver.test`, `ce.test`) และ Chromium แบบ headless แฟ้มที่ชุดทดสอบดึงจากเว็บ (schema ทั้งสองและรายการประเภทลิงก์จาก GS1 Web Vocabulary 1.16)
+ใช้สำเนาในเครื่อง
+
+```bash
+bash tests/official/run-official.sh --target poc --label after   # ต้นแบบ ผลที่ results/gs1-official-poc-after-*.md
+bash tests/official/run-official.sh --target ce --label ce        # Resolver CE (ต้องเปิด CE ที่พอร์ต 8090)
+```
+
+ต้องมี php (ส่วนขยาย curl), docker, node กับ playwright และ openssl สคริปต์เพิ่ม `127.0.0.1 resolver.test ce.test` ใน /etc/hosts
+
 ## วัดเวลาตอบสนอง P50 / P95
 
 ```bash
@@ -168,13 +182,13 @@ BASE_URL=http://localhost:<port> node tests/bench.js --data data/generated/links
 | `INGEST_TOKEN` | (ว่าง) | ว่าง = ปิด Link Ingest API (ADR-008) |
 | `PERSIST` | 0 | 1 = เขียนการเปลี่ยนแปลงจาก Ingest API ลง `DATA_FILE` |
 | `LOG_REQUESTS` | 1 | 0 = ปิด log ระหว่างวัดเวลา |
+| `CONTEXT_VALUES` | retail | ค่า `context` ที่ประกาศใน `supportedContextValuesEnumerated` คั่นด้วย , |
 | `JSONLD_CONTEXT` | https://ref.gs1.org/standards/resolver/linkset-context | ส่วนหัว Link ไปยัง JSON-LD context และ `jsonLdContextLocation` (ว่าง = ปิด) |
 
 ## ข้อจำกัดที่ยังเหลือ
 
-- รองรับเฉพาะกุญแจหลัก 01 (GTIN) และถอด EPC binary ได้เฉพาะ SGTIN-96 และ SGTIN-198 (ยังไม่รองรับรูปแบบ "+" ของ TDS 2.x เช่น SGTIN+)
-- ยังไม่ได้ทำตามผลชุดทดสอบความสอดคล้องที่ยังไม่ผ่าน: N-10 (ชุดลิงก์แบบ HTML/JSON-LD), N-13 (ตอบ 300), N-17 (/414 ได้ 400 แทน 404), N-19 (ตรวจความยาวและชุดอักขระของตัวขยาย), N-26 (ประกาศค่า context)
-- ยังไม่ต่อกับชุดทดสอบความสอดคล้องอย่างเป็นทางการของ GS1
+- รองรับเฉพาะกุญแจหลัก 01 (GTIN) กุญแจหลักอื่นที่ถูกไวยากรณ์ได้ 404 (ADR-011) และถอด EPC binary ได้เฉพาะ SGTIN-96 และ SGTIN-198 (ยังไม่รองรับรูปแบบ "+" ของ TDS 2.x เช่น SGTIN+)
+- ชุดทดสอบทางการของ GS1 รันในเครื่องด้วย TLS ที่สร้างเอง ไม่ใช่บริการ ref.gs1.org ที่ทดสอบผ่านอินเทอร์เน็ต
 - เกณฑ์ "ผ่าน" ของ T-03, T-06–T-08 เทียบกับ Location ของ T-01 จึงเป็นการตรวจเชิงพฤติกรรม ไม่ใช่การทดสอบความสอดคล้องเต็มรูปแบบ
 - ที่จัดเก็บเป็นแฟ้ม JSON ในหน่วยความจำ (ADR-006)
 - พาไปหา DPP ได้ แต่ไม่ได้เก็บหรือตรวจเนื้อหาของพาสปอร์ต

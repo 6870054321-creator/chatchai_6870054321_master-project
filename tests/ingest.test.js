@@ -11,7 +11,7 @@ const body = (links, extra = {}) => JSON.stringify({ links, ...extra });
 const okLinks = {
   'gs1:defaultLink': [{ href: 'https://sc.example/p', title: 'Product' }],
   'gs1:defaultLinkMulti': [{ href: 'https://sc.example/p', title: 'Product', hreflang: 'th', type: 'text/html' }],
-  'gs1:pip': [{ href: 'https://brand.example/p', title: 'PIP' }, { href: 'https://sc.example/p', title: 'Product' }],
+  'gs1:pip': [{ href: 'https://brand.example/p', title: 'PIP', type: 'text/html' }, { href: 'https://sc.example/p', title: 'Product' }],
 };
 
 function setup() {
@@ -85,17 +85,73 @@ test('resolver path rejects writes with 405', () => {
   assert.equal(call('POST', '/01/08859999000032', AUTH, body(okLinks)).status, 405);
 });
 
-test('content negotiation: media type first, then language, then registration order', () => {
+test('content negotiation: media type first, then language; a tie gives 300 choices (ADR-010, RS-43)', () => {
   const candidates = [
     { href: 'th-html', type: 'text/html', hreflang: ['th'] },
     { href: 'en-html', type: 'text/html', hreflang: ['en'] },
     { href: 'jsonld', type: 'application/ld+json' },
   ];
-  const pick = (headers) => negotiate({ mode: 'link', candidates, headers }).chosen.href;
-  assert.equal(pick({}), 'th-html');
+  const run = (headers) => negotiate({ mode: 'link', relation: 'https://gs1.org/voc/pip', candidates, headers });
+  const pick = (headers) => run(headers).chosen.href;
+  const choices = (headers) => run(headers).choices?.map((l) => l.href);
   assert.equal(pick({ accept: 'text/html', 'accept-language': 'en-GB,en;q=0.9' }), 'en-html');
   assert.equal(pick({ accept: 'application/ld+json' }), 'jsonld');
-  assert.equal(pick({ accept: 'image/png' }), 'th-html'); // nothing acceptable → default link still works
+  assert.equal(pick({ accept: 'text/html', 'accept-language': 'th' }), 'th-html');
+  assert.deepEqual(choices({ accept: 'text/html', 'accept-language': 'vi' }), ['th-html', 'en-html']); // N-13
+  assert.deepEqual(choices({}), ['th-html', 'en-html', 'jsonld']);
+  // the default link is never a 300: registration order decides (§2.5.8 keeps exactly one defaultLink)
+  const d = negotiate({ mode: 'link', relation: 'https://gs1.org/voc/defaultLink', candidates, multi: [], headers: {} });
+  assert.equal(d.chosen.href, 'th-html');
+});
+
+test('300 Multiple Choices lists the tied links as a linkset (JSON) or an HTML page', () => {
+  const { call } = setup();
+  call('PUT', '/api/v1/linksets/01/08859999000032', AUTH, body({ ...okLinks,
+    'gs1:pip': [{ href: 'https://a.example/th', title: 'A', hreflang: 'th', type: 'text/html' }, { href: 'https://b.example/th', title: 'B', hreflang: 'th', type: 'text/html' }] }));
+  const j = call('GET', '/01/08859999000032?linkType=gs1:pip', { accept: '*/*', 'accept-language': 'th' });
+  assert.equal(j.status, 300);
+  assert.equal(JSON.parse(j.body).linkset[0]['https://gs1.org/voc/pip'].length, 2);
+  const h = call('GET', '/01/08859999000032?linkType=gs1:pip', { accept: 'text/html', 'accept-language': 'th' });
+  assert.equal(h.status, 300);
+  assert.match(h.headers['Content-Type'], /text\/html/);
+  assert.ok(h.body.includes('https://a.example/th') && h.body.includes('https://b.example/th'));
+  assert.match(h.headers.Link, /<https:\/\/a\.example\/th>; rel="alternate"/);
+});
+
+test('linkset as HTML for text/html and as JSON-LD with @context for application/ld+json (RS-51, RS-52)', () => {
+  const { call } = setup();
+  call('PUT', '/api/v1/linksets/01/08859999000032', AUTH, body(okLinks));
+  const h = call('GET', '/01/08859999000032?linkType=linkset', { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' });
+  assert.equal(h.status, 200);
+  assert.match(h.headers['Content-Type'], /^text\/html/);
+  for (const u of ['https://brand.example/p', 'https://sc.example/p']) assert.ok(h.body.includes(u));
+  const ld = call('GET', '/01/08859999000032?linkType=linkset', { accept: 'application/ld+json' });
+  assert.equal(ld.headers['Content-Type'], 'application/ld+json');
+  assert.ok('@context' in JSON.parse(ld.body));
+  const js = call('GET', '/01/08859999000032?linkType=linkset', { accept: 'application/linkset+json' });
+  assert.equal(js.headers['Content-Type'], 'application/linkset+json');
+  assert.ok(!('@context' in JSON.parse(js.body)));
+});
+
+test('valid but unsupported primary key → 404; malformed key or qualifier → 400 (RS-16–RS-18, DL-04)', () => {
+  const { call } = setup();
+  assert.equal(call('GET', '/414/8859999000001', {}).status, 404);
+  assert.equal(call('GET', '/414/88599990000', {}).status, 400);
+  assert.equal(call('GET', '/99/123', {}).status, 400);
+  assert.equal(call('GET', `/01/08859999000032/10/${'A'.repeat(21)}`, {}).status, 400);
+  assert.equal(call('GET', '/01/08859999000032/10/LOT%7C01', {}).status, 400);
+  assert.equal(call('GET', '/01/08859999000032/10/%E0%A4', {}).status, 400);
+  assert.equal(call('GET', `/01/08859999000032/235/${'A'.repeat(29)}`, {}).status, 400);
+});
+
+test('?context= prefers links registered for that context (RS-30)', () => {
+  const { call } = setup();
+  call('PUT', '/api/v1/linksets/01/08859999000032', AUTH, body({ ...okLinks,
+    'gs1:pip': [{ href: 'https://a.example/th', title: 'A', hreflang: 'th', type: 'text/html' },
+      { href: 'https://r.example/th', title: 'Retail', hreflang: 'th', type: 'text/html', context: 'retail' }] }));
+  const r = call('GET', '/01/08859999000032?linkType=gs1:pip&context=retail', { accept: 'text/html', 'accept-language': 'th' });
+  assert.equal(r.status, 307);
+  assert.match(r.headers.Location, /^https:\/\/r\.example\/th/);
 });
 
 test('every link needs a title (RS-26, N-15)', () => {

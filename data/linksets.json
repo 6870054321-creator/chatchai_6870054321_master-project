@@ -68,6 +68,17 @@
           "href": "https://data.example/dpp/08859999000018.jsonld",
           "title": "Product data (JSON-LD)",
           "type": "application/ld+json"
+        },
+        {
+          "href": "https://retail.example/th/products/08859999000018",
+          "title": "ข้อมูลสำหรับร้านค้าปลีก",
+          "hreflang": [
+            "th"
+          ],
+          "type": "text/html",
+          "context": [
+            "retail"
+          ]
         }
       ],
       "https://gs1.org/voc/certificationInfo": [

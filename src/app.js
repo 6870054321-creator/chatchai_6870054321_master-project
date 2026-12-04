@@ -19,7 +19,8 @@ export function resolverDescription(config) {
     resolverRoot: config.resolverRoot,
     supportedPrimaryKeys: ['01'],
     linkTypeDefaultCanBeLinkset: false,
-    supportedContextValuesEnumerated: [],
+    // §2.6.3 step 2 (RS-30): context values that links in this resolver's data may be registered for
+    supportedContextValuesEnumerated: config.contextValues,
     ...(config.jsonLdContext ? { jsonLdContextLocation: config.jsonLdContext } : {}),
   };
 }
