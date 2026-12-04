@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkDigit, normaliseGtin, validate } from '../src/pipeline/02_validator.js';
 import { parse } from '../src/pipeline/01_parser.js';
+import { decompressEpcBinary } from '../src/pipeline/epcBinary.js';
+import { levelsFor } from '../src/pipeline/03_linksetResolver.js';
 
 const cfg = { allowedPrefixes: ['885'] };
 const q = (s = '') => new URLSearchParams(s);
@@ -29,6 +31,26 @@ test('data attribute in the path is rejected (AI 17 belongs in query string)', (
 
 test('qualifiers out of order are rejected', () => {
   assert.throws(() => parse('/01/08859999000018/21/SER1/10/LOT01', q()), { status: 400 });
+});
+
+test('TPX (AI 235) is a GTIN key qualifier on its own (RS-01)', () => {
+  assert.deepEqual(parse('/01/08859999000018/235/ABC', q()).qualifiers, [{ ai: '235', value: 'ABC' }]);
+  assert.throws(() => parse('/01/08859999000018/235/ABC/21/SN1', q()), { status: 400 });
+});
+
+test('EPC binary decompression: worked example of the EPCB standard §4.2 (RS-11)', () => {
+  // urn:epc:id:sgtin:9528765.012345.123456789123 → (01)09528765123457(21)123456789123
+  assert.equal(decompressEpcBinary('eh30164596f40c0e5cbe991a83'), '/01/09528765123457/21/123456789123');
+  assert.equal(decompressEpcBinary('exMBZFlvQMDly-mRqD'), '/01/09528765123457/21/123456789123');
+  const p = parse('/eh30164596f40c0e5cbe991a83', q());
+  assert.equal(p.primary.value, '09528765123457');
+  assert.deepEqual(p.qualifiers, [{ ai: '21', value: '123456789123' }]);
+  assert.throws(() => decompressEpcBinary('eh3a00'), { status: 400 }); // unsupported EPC header
+});
+
+test('hierarchy levels follow §2.5.10 rule 4 (RS-40)', () => {
+  const lv = levelsFor([{ ai: '22', value: '2A' }, { ai: '10', value: 'L' }, { ai: '21', value: 'S' }]).map((l) => l.map((x) => x.ai).join('+'));
+  assert.deepEqual(lv, ['21', '22+10', '10', '22', '']);
 });
 
 test('wrong check digit → 400, out-of-prefix → 404', () => {

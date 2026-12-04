@@ -11,5 +11,7 @@ export function loadConfig(env = process.env) {
     ingestToken: env.INGEST_TOKEN || '',   // empty → Link Ingest API disabled (ADR-008)
     persist: env.PERSIST === '1',          // write ingested changes back to DATA_FILE
     logRequests: env.LOG_REQUESTS !== '0', // turn off during latency measurement
+    // JSON-LD context for linksets (§2.10, RS-48–RS-50); GS1's published file is the recommended one
+    jsonLdContext: env.JSONLD_CONTEXT ?? 'https://ref.gs1.org/standards/resolver/linkset-context',
   };
 }

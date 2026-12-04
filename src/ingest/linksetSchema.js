@@ -3,6 +3,10 @@
 // This file only checks the shape of the links the member system sends.
 import { expandLinkType, GS1_VOC, DEFAULT_LINK } from '../pipeline/03_linksetResolver.js';
 
+// Rules from GS1-Conformant Resolver 1.2.1 checked here: every link has a title (§2.5.3, RS-26);
+// exactly one gs1:defaultLink with a title and no other attribute (§2.5.8, RS-31/RS-32);
+// hreflang and context are arrays (§2.5.4, §2.5.6). Variants of the default go under gs1:defaultLinkMulti (RS-33).
+
 const LINK_TYPE_RE = /^[A-Za-z][A-Za-z0-9]*$/;                 // local name in the GS1 Web Vocabulary
 const LANG_RE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;         // BCP 47 (simplified)
 const MEDIA_TYPE_RE = /^[\w.+-]+\/[\w.+-]+$/;                  // type/subtype, no parameters
@@ -55,20 +59,30 @@ export function validateLinksetBody(body) {
       if (!l || typeof l !== 'object') { err(p, 'must be an object'); return null; }
       const out = {};
       if (!isAbsoluteHttpUrl(l.href)) err(`${p}.href`, 'must be an absolute http(s) URL'); else out.href = l.href;
-      if (l.title !== undefined) { if (typeof l.title !== 'string') err(`${p}.title`, 'must be a string'); else out.title = l.title; }
+      if (typeof l.title !== 'string' || !l.title.trim()) err(`${p}.title`, 'is required: a human-readable title (GS1-Conformant Resolver §2.5.3)'); else out.title = l.title;
       if (l.hreflang !== undefined) {
         const langs = Array.isArray(l.hreflang) ? l.hreflang : [l.hreflang];
         if (!langs.every((x) => typeof x === 'string' && LANG_RE.test(x))) err(`${p}.hreflang`, 'must be BCP 47 language tag(s)');
         else out.hreflang = langs;
       }
       if (l.type !== undefined) { if (typeof l.type !== 'string' || !MEDIA_TYPE_RE.test(l.type)) err(`${p}.type`, 'must be a media type, e.g. text/html'); else out.type = l.type; }
-      if (l.context !== undefined) { if (typeof l.context !== 'string') err(`${p}.context`, 'must be a string'); else out.context = l.context; }
+      if (l.context !== undefined) {
+        const ctx = Array.isArray(l.context) ? l.context : [l.context];
+        if (!ctx.length || !ctx.every((x) => typeof x === 'string' && x)) err(`${p}.context`, 'must be a string or an array of strings'); else out.context = ctx;
+      }
+      if (relation === DEFAULT_LINK) {
+        const extra = Object.keys(l).filter((k) => !['href', 'title'].includes(k));
+        if (extra.length) err(p, `gs1:defaultLink takes only href and title (found ${extra.join(', ')}); put language or media type variants under gs1:defaultLinkMulti`);
+      }
       return out;
     });
   }
 
   if (!links[DEFAULT_LINK] && !errors.some((e) => e.path.startsWith('$.links["'))) {
     err('$.links', 'a gs1:defaultLink is required (used when the caller does not ask for a link type)');
+  }
+  if (links[DEFAULT_LINK] && links[DEFAULT_LINK].length !== 1) {
+    err('$.links["gs1:defaultLink"]', `exactly one default link is allowed (got ${links[DEFAULT_LINK].length}); use gs1:defaultLinkMulti for variants`);
   }
   if (errors.length) throw new SchemaError(errors);
 

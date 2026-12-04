@@ -20,8 +20,17 @@ export function resolverDescription(config) {
     supportedPrimaryKeys: ['01'],
     linkTypeDefaultCanBeLinkset: false,
     supportedContextValuesEnumerated: [],
+    ...(config.jsonLdContext ? { jsonLdContextLocation: config.jsonLdContext } : {}),
   };
 }
+
+// §2.2 (RS-04, RS-06): GET, HEAD and OPTIONS, with CORS so browser apps on other origins can call the resolver
+const METHODS = 'GET, HEAD, OPTIONS';
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Expose-Headers': 'Location, Link, Vary, Content-Type',
+};
+const withCors = (out) => ({ ...out, headers: { ...CORS, ...out.headers } });
 
 // req = { method, url: URL, headers: lower-cased object, body?: string }
 // returns { status, headers, body }
@@ -34,25 +43,35 @@ export function createApp({ config, store }) {
     if (url.pathname === INGEST_PREFIX || url.pathname.startsWith(`${INGEST_PREFIX}/`)) {
       return handleIngest(req, { config, store });
     }
+    if (method === 'OPTIONS') {
+      return withCors({
+        status: 204, body: '',
+        headers: {
+          Allow: METHODS, 'Access-Control-Allow-Methods': METHODS,
+          'Access-Control-Allow-Headers': headers['access-control-request-headers'] || 'Accept, Accept-Language',
+          'Access-Control-Max-Age': '86400',
+        },
+      });
+    }
     if (method !== 'GET' && method !== 'HEAD') {
-      return { status: 405, headers: { Allow: 'GET, HEAD' }, body: '' };
+      return { status: 405, headers: { Allow: METHODS }, body: '' };
     }
     if (url.pathname === '/.well-known/gs1resolver') {
-      return { status: 200, headers: { 'Content-Type': 'application/json' }, body: description };
+      return withCors({ status: 200, headers: { 'Content-Type': 'application/json' }, body: description });
     }
     if (url.pathname === '/health') {
       const s = store.stats();
       return { status: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'ok', links_loaded: s.links }) };
     }
     try {
-      const parsed = parse(url.pathname, url.searchParams);   // 1
-      const valid = validate(parsed, config);                // 2
-      const resolved = resolve({ ...valid, headers }, store); // 3
-      const negotiated = negotiate(resolved);                 // 4
-      return build(negotiated, config);                       // 5
+      const parsed = parse(url.pathname, url.searchParams, url.search); // 1
+      const valid = validate(parsed, config);                          // 2
+      const resolved = resolve({ ...valid, headers }, store);           // 3
+      const negotiated = negotiate(resolved);                           // 4
+      return withCors(build(negotiated, config));                       // 5
     } catch (err) {
       if (!err.status) console.error(err);
-      return buildError(err);
+      return withCors(buildError(err));
     }
   }
 

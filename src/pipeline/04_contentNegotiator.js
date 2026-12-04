@@ -1,6 +1,8 @@
 // Stage 4 — Content Negotiator
 // Chooses one link among candidates using Accept (vs link.type) and Accept-Language (vs link.hreflang),
 // and records which request headers influenced the response (→ Vary).
+// For the default link: a gs1:defaultLinkMulti link is used only when it matches the request's media type
+// or language; otherwise the single gs1:defaultLink is used (§2.5.8, RS-31–RS-33).
 // DPP: one gs1:dpp link type can hold a passport page per language and a JSON-LD passport for machines;
 // this stage decides which one the caller gets.
 
@@ -13,16 +15,17 @@ function parseQList(header) {
   }).filter((x) => x.value && x.q > 0).sort((a, b) => b.q - a.q);
 }
 
-function typeScore(linkType, accepts) {
-  if (accepts.length === 0) return 0.001;
+// → { score, exact }  exact = the media type is named in Accept (not only matched by a wildcard)
+function typeMatch(linkType, accepts) {
+  if (accepts.length === 0) return { score: 0.001, exact: false };
   for (const a of accepts) {
-    if (linkType && a.value === linkType.toLowerCase()) return a.q;
+    if (linkType && a.value === linkType.toLowerCase()) return { score: a.q, exact: true };
   }
   for (const a of accepts) {
-    if (a.value === '*/*') return a.q * 0.01;
-    if (linkType && a.value.endsWith('/*') && linkType.startsWith(a.value.slice(0, -1))) return a.q * 0.1;
+    if (a.value === '*/*') return { score: a.q * 0.01, exact: false };
+    if (linkType && a.value.endsWith('/*') && linkType.startsWith(a.value.slice(0, -1))) return { score: a.q * 0.1, exact: false };
   }
-  return 0;
+  return { score: 0, exact: false };
 }
 
 function langScore(hreflang = [], langs) {
@@ -33,6 +36,15 @@ function langScore(hreflang = [], langs) {
   return 0;
 }
 
+function best(candidates, accepts, langs) {
+  const scored = candidates.map((link, i) => { const m = typeMatch(link.type, accepts); return { link, i, t: m.score, exact: m.exact, l: langScore(link.hreflang, langs) }; });
+  const acceptable = scored.filter((s) => s.t > 0);
+  // Keep candidates whose media type is acceptable; if none, fall back to all (the default link must still work).
+  const pool = acceptable.length ? acceptable : scored;
+  pool.sort((a, b) => (b.t - a.t) || (b.l - a.l) || (a.i - b.i));
+  return pool[0];
+}
+
 export function negotiate(res) {
   const vary = ['Accept', 'Accept-Language'];
   if (res.mode === 'linkset') return { ...res, vary };
@@ -40,10 +52,9 @@ export function negotiate(res) {
   const accepts = parseQList(res.headers.accept);
   const langs = parseQList(res.headers['accept-language']);
 
-  // Keep candidates whose media type is acceptable; if none, fall back to all (the default link must still work).
-  const scored = res.candidates.map((link, i) => ({ link, i, t: typeScore(link.type, accepts), l: langScore(link.hreflang, langs) }));
-  const acceptable = scored.filter((s) => s.t > 0);
-  const pool = acceptable.length ? acceptable : scored;
-  pool.sort((a, b) => (b.t - a.t) || (b.l - a.l) || (a.i - b.i));
-  return { ...res, chosen: pool[0].link, vary };
+  if (res.multi?.length) {
+    const m = best(res.multi, accepts, langs);
+    if (m.exact || m.l > 0) return { ...res, chosen: m.link, vary };
+  }
+  return { ...res, chosen: best(res.candidates, accepts, langs).link, vary };
 }

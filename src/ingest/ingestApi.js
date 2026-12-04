@@ -26,6 +26,18 @@ const problem = (status, title, detail, extra = {}) => ({
   body: JSON.stringify({ status, title, detail, ...extra }),
 });
 
+// GS1-Conformant Resolver 1.2.1 §2.5.10 rules 1–2 (RS-39): links registered against GTIN + TPX take no other
+// qualifier (the parser already enforces that), and links registered against GTIN + serial take neither CPV nor
+// batch/lot. A request URI may still contain them; the resolver then takes the union of the levels (rule 4).
+function checkAssociation(qualifiers) {
+  const ais = qualifiers.map((q) => q.ai);
+  if (ais.includes('21') && (ais.includes('22') || ais.includes('10'))) {
+    const e = new Error('Links for a serialised item are registered against AI 01 + AI 21 only; AI 22 and AI 10 must not be part of the key (GS1-Conformant Resolver §2.5.10 rule 2)');
+    e.status = 422; e.title = 'Invalid key qualifier association';
+    throw e;
+  }
+}
+
 function authorised(header, token) {
   const m = /^Bearer\s+(.+)$/i.exec(header || '');
   if (!m) return false;
@@ -47,6 +59,7 @@ export function handleIngest(req, { config, store }) {
   try {
     const keyPath = req.url.pathname.slice(INGEST_PREFIX.length);
     const valid = validate(parse(keyPath, new URLSearchParams()), config);
+    checkAssociation(valid.qualifiers);
     key = keyFor(valid.gtin14, valid.qualifiers);
   } catch (e) {
     if (!e.status) throw e;

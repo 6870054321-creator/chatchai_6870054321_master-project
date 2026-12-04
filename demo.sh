@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # demo.sh — สาธิตชั้นจัดการชุดลิงก์ (ต้นแบบ) ตามโครงร่าง §4.2 และกรณีทดสอบในตาราง 4.2
-#
-#   bash demo.sh                สาธิตทีละขั้น กด Enter เพื่อไปขั้นถัดไป
-#   bash demo.sh --auto         รันรวดเดียวไม่หยุด (ใช้ซ้อมก่อนสาธิต)
-#   bash demo.sh --keep         ไม่ปิด server ตอนจบ จะได้เปิดดูใน Browser ต่อได้
-#   bash demo.sh --no-browser   ไม่เปิดแท็บ Browser อัตโนมัติ
-#   ROUNDS=1 bash demo.sh       จำนวนรอบของชุดทดสอบในขั้นที่ 5 (ค่าเริ่มต้น 3)
-#
-# ถ้ามี server ของต้นแบบทำงานอยู่ที่ PORT แล้ว (เช่นเปิดไว้ใน Terminal A ด้วย npm run demo:server)
-# สคริปต์จะใช้ตัวนั้น และจะไม่ปิดหรือฆ่าโปรแกรมอื่นที่ใช้พอร์ตนั้นอยู่
-# ข้อมูลที่สร้างในขั้นที่ 4 ถูกลบตอนจบขั้น ข้อมูลตัวอย่างของ T-01–T-12 จึงไม่ถูกแตะ
+
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -111,7 +102,7 @@ title 0 "เตรียมระบบ"
 NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 if [ "$NODE_MAJOR" -lt 20 ]; then echo "${RED}ต้องใช้ Node 20 ขึ้นไป (ตอนนี้: $(node -v 2>/dev/null || echo ไม่พบ))${NC}"; exit 1; fi
 echo "  Node $(node -v)"
-echo "  unit test: $(node --test tests/unit.test.js tests/ingest.test.js 2>&1 | awk '/^# pass/{p=$3} /^# fail/{f=$3} END{printf "ผ่าน %s ไม่ผ่าน %s", p, f}')"
+echo "  unit test: $(node --test --test-reporter=tap tests/unit.test.js tests/ingest.test.js 2>&1 | awk '/^# pass/{p=$3} /^# fail/{f=$3} END{printf "ผ่าน %s ไม่ผ่าน %s", p, f}')"
 
 if curl -sf "$B/health" >/dev/null 2>&1; then
   echo "  ใช้ server ที่เปิดอยู่แล้วที่ $B"
@@ -120,7 +111,7 @@ if curl -sf "$B/health" >/dev/null 2>&1; then
     200) ;;
     404)
       echo "${RED}server ที่เปิดอยู่ที่พอร์ต $PORT ไม่ได้เปิด Link Ingest API (น่าจะเปิดด้วย npm start)${NC}"
-      pids=$(lsof -ti ":$PORT" 2>/dev/null | tr '\n' ' ')
+      pids=$(lsof -ti "tcp:$PORT" -sTCP:LISTEN 2>/dev/null | tr '\n' ' ')
       echo "  1) ปิดตัวเดิม:   ${BOLD}kill ${pids:-<PID>}${NC}   (ถ้าเป็นคอนเทนเนอร์ ใช้ docker compose down)"
       echo "  2) เปิดใหม่:     ${BOLD}npm run demo:server${NC}   ใน Terminal A"
       echo "  3) แล้วรัน:      ${BOLD}npm run demo${NC}   อีกครั้ง"
@@ -129,7 +120,7 @@ if curl -sf "$B/health" >/dev/null 2>&1; then
     *)   echo "${RED}ตรวจ Link Ingest API ไม่ผ่าน (HTTP $ing)${NC}"; exit 1 ;;
   esac
 else
-  if lsof -ti ":$PORT" >/dev/null 2>&1; then
+  if lsof -ti "tcp:$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "${RED}พอร์ต $PORT มีโปรแกรมอื่นใช้อยู่ (ไม่ใช่ต้นแบบ) ให้ปิดก่อน หรือรันด้วย PORT=8090 bash demo.sh${NC}"; exit 1
   fi
   mkdir -p results

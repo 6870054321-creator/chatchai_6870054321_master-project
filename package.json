@@ -21,6 +21,8 @@
     "bench:100k": "node tests/bench.js --data data/generated/linksets-100000.json --label poc-100k",
     "demo": "bash demo.sh",
     "demo:auto": "bash demo.sh --auto",
-    "demo:server": "INGEST_TOKEN=demo-secret node src/server.js"
+    "demo:server": "INGEST_TOKEN=demo-secret node src/server.js",
+    "conformance": "bash conformance.sh",
+    "conformance:ce": "bash conformance.sh --target ce"
   }
 }
